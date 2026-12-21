@@ -352,6 +352,68 @@ func newParsedPCIIDProvider(t *testing.T, content string) *pciIDProvider {
 	return p
 }
 
+func TestNVIDIAFallbackKnownMappings(t *testing.T) {
+	resolver := gpuInfoResolver{}
+
+	wantMappings := map[string]string{
+		// Corrected non-A100/H100 mappings
+		"0x1db1": "NVIDIA Tesla V100-SXM2-16GB",
+		"0x1db5": "NVIDIA Tesla V100-SXM2-32GB",
+		"0x1db6": "NVIDIA Tesla V100-PCIE-32GB",
+		"0x1db7": "NVIDIA Tesla V100-DGXS-32GB",
+		"0x1e30": "NVIDIA Quadro RTX 6000/8000",
+		"0x1e37": "NVIDIA Tesla T10 16GB",
+		"0x20f5": "NVIDIA A800 80GB PCIe",
+		"0x2322": "NVIDIA H800 PCIe",
+		"0x2324": "NVIDIA H800",
+		"0x233a": "NVIDIA H800 NVL",
+		"0x233d": "NVIDIA H100 96GB",
+		"0x27b0": "NVIDIA RTX 4000 SFF Ada Generation",
+		"0x27b8": "NVIDIA L4",
+		"0x2c18": "NVIDIA GeForce RTX 5090 Laptop GPU",
+		"0x2c19": "NVIDIA GeForce RTX 5080 Laptop GPU",
+		"0x2786": "NVIDIA GeForce RTX 4070",
+		"0x28a0": "NVIDIA GeForce RTX 4060 Laptop GPU",
+		"0x28a1": "NVIDIA GeForce RTX 4050 Laptop GPU",
+		"0x2203": "NVIDIA GeForce RTX 3090 Ti",
+		"0x2205": "NVIDIA GeForce RTX 3080 Ti 20GB",
+		"0x2207": "NVIDIA GeForce RTX 3070 Ti",
+		"0x2420": "NVIDIA GeForce RTX 3080 Ti Laptop GPU",
+		"0x1e81": "NVIDIA GeForce RTX 2080 SUPER",
+		"0x1e84": "NVIDIA GeForce RTX 2070 SUPER",
+		"0x1f42": "NVIDIA GeForce RTX 2060 SUPER",
+		"0x2230": "NVIDIA RTX A6000",
+		"0x2231": "NVIDIA RTX A5000",
+		"0x2232": "NVIDIA RTX A4500",
+		"0x25a2": "NVIDIA GeForce RTX 3050 Laptop GPU",
+		"0x25a5": "NVIDIA GeForce RTX 3050 Laptop GPU",
+		"0x25b8": "NVIDIA RTX A2000 Laptop GPU",
+		// Preserved A100 and H100 mappings
+		"0x20b0": "NVIDIA A100-SXM4-40GB",
+		"0x20b2": "NVIDIA A100-SXM4-40GB",
+		"0x20b5": "NVIDIA A100-SXM4-80GB",
+		"0x20f1": "NVIDIA A100-SXM4-80GB",
+		"0x2330": "NVIDIA H100-PCIE",
+		"0x2331": "NVIDIA H100-SXM5-80GB",
+		"0x2339": "NVIDIA H100-NVL",
+	}
+
+	for deviceID, want := range wantMappings {
+		if got := resolver.productName(vendorNVIDIA, deviceID); got != want {
+			t.Errorf("productName(NVIDIA, %q) = %q, want %q", deviceID, got, want)
+		}
+	}
+
+	for _, removedID := range []string{"0x2980", "0x29c0", "0x2c2c"} {
+		if _, exists := nvidiaProducts[removedID]; exists {
+			t.Errorf("reserved/ES device ID %q should not be in nvidiaProducts", removedID)
+		}
+		if got := resolver.productName(vendorNVIDIA, removedID); got != removedID {
+			t.Errorf("productName(NVIDIA, %q) = %q, want raw ID %q", removedID, got, removedID)
+		}
+	}
+}
+
 func TestExamplePCIIDsMirrorsHardcodedNVIDIAProducts(t *testing.T) {
 	provider := newPCIIDProvider(
 		slog.New(slog.NewTextHandler(io.Discard, nil)),
