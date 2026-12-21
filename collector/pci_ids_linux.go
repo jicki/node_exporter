@@ -15,11 +15,7 @@
 
 package collector
 
-import (
-	"fmt"
-
-	"github.com/alecthomas/kingpin/v2"
-)
+import "github.com/alecthomas/kingpin/v2"
 
 var (
 	pciIDsPaths = []string{
@@ -31,20 +27,10 @@ var (
 )
 
 func (p *pciIDProvider) getSubsystemName(vendorID, deviceID, subsysVendorID, subsysDeviceID string) string {
-	vendorID = normalizePCIID(vendorID)
-	deviceID = normalizePCIID(deviceID)
-	subsysVendorID = normalizePCIID(subsysVendorID)
-	subsysDeviceID = normalizePCIID(subsysDeviceID)
-
-	key := fmt.Sprintf("%s:%s", vendorID, deviceID)
-	subsysKey := fmt.Sprintf("%s:%s", subsysVendorID, subsysDeviceID)
-
-	if subsystems, ok := p.pciSubsystems[key]; ok {
-		if name, ok := subsystems[subsysKey]; ok {
-			return name
-		}
+	if name, ok := p.lookupSubsystemName(vendorID, deviceID, subsysVendorID, subsysDeviceID); ok {
+		return name
 	}
-	return subsysDeviceID
+	return normalizePCIID(subsysDeviceID)
 }
 
 func (p *pciIDProvider) getClassName(classID string) string {

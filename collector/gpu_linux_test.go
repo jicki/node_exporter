@@ -197,6 +197,38 @@ node_gpu_cards_total{model="NVIDIA Tesla T4"} 1
 	}
 }
 
+func TestGPUCollectorResolvesSharedDeviceBySubsystem(t *testing.T) {
+	c := newGPUCollectorFixture(t)
+	writeGPUDeviceFixture(t, "0000:65:00.0", vendorNVIDIA, "0x25b6", "nvidia")
+	writeGPUSubsystemFixture(t, "0000:65:00.0", "0x10de", "0x14a9")
+	writeGPUDeviceFixture(t, "0000:66:00.0", vendorNVIDIA, "0x25b6", "nvidia")
+	writeGPUSubsystemFixture(t, "0000:66:00.0", "0x10de", "0x157e")
+
+	assertGPUCollectorMetrics(t, c, `
+# HELP node_gpu_info Information about the GPU.
+# TYPE node_gpu_info gauge
+node_gpu_info{device_id="0x25b6",gpu_id="0000:65:00.0",model="NVIDIA A16",uuid="",vendor="NVIDIA Corporation",vendor_id="0x10de"} 1
+node_gpu_info{device_id="0x25b6",gpu_id="0000:66:00.0",model="NVIDIA A2",uuid="",vendor="NVIDIA Corporation",vendor_id="0x10de"} 1
+# HELP node_gpu_cards_total Total number of GPU cards detected.
+# TYPE node_gpu_cards_total gauge
+node_gpu_cards_total{model="NVIDIA A16"} 1
+node_gpu_cards_total{model="NVIDIA A2"} 1
+`)
+}
+
+func writeGPUSubsystemFixture(t *testing.T, busID, subsysVendorID, subsysDeviceID string) {
+	t.Helper()
+	devicePath := filepath.Join(*sysPath, "bus/pci/devices", busID)
+	for name, value := range map[string]string{
+		"subsystem_vendor": subsysVendorID,
+		"subsystem_device": subsysDeviceID,
+	} {
+		if err := os.WriteFile(filepath.Join(devicePath, name), []byte(value+"\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
 func newGPUCollectorFixture(t *testing.T) *gpuCollector {
 	t.Helper()
 	dir := t.TempDir()

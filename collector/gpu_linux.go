@@ -178,8 +178,11 @@ func (c *gpuCollector) Update(ch chan<- prometheus.Metric) error {
 			continue
 		}
 
+		subsysVendorID, _ := readSysfsFile(filepath.Join(devicePath, "subsystem_vendor"))
+		subsysDeviceID, _ := readSysfsFile(filepath.Join(devicePath, "subsystem_device"))
+
 		busID := entry.Name()
-		productName := c.resolver.productName(vendorID, deviceID)
+		productName := c.resolver.productNameWithSubsystem(vendorID, deviceID, subsysVendorID, subsysDeviceID)
 		var uuid string
 		if vendorID == vendorNVIDIA {
 			uuid, err = readNVIDIAGPUUUID(devicePath, busID)

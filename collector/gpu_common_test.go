@@ -90,12 +90,20 @@ func TestGPUInfoResolverFallsBackWhenPCIIDsMissing(t *testing.T) {
 		t.Fatalf("productName() = %q, want %q", got, "NVIDIA GeForce RTX 4090 D")
 	}
 
+	if got := resolver.productName("0X10DE", "0X1EB8"); got != "NVIDIA Tesla T4" {
+		t.Fatalf("productName(uppercase) = %q, want %q", got, "NVIDIA Tesla T4")
+	}
+
 	if got := resolver.productName("0x1002", "0xffff"); got != "0xffff" {
 		t.Fatalf("productName() = %q, want %q", got, "0xffff")
 	}
 
 	if got := resolver.vendorName("0x1002"); got != "AMD/ATI" {
 		t.Fatalf("vendorName() = %q, want %q", got, "AMD/ATI")
+	}
+
+	if got := resolver.vendorName("0X1002"); got != "AMD/ATI" {
+		t.Fatalf("vendorName(uppercase) = %q, want %q", got, "AMD/ATI")
 	}
 }
 
@@ -162,15 +170,14 @@ func TestPCIIDProviderLogsCustomFileLoadFailure(t *testing.T) {
 	}
 }
 
-func TestPCIIDProviderIgnoresIndentedCommentsAndMalformedLines(t *testing.T) {
-	provider := newTestPCIIDProvider(t, strings.Join([]string{
+func TestPCIIDProviderIgnoresIndentedCommentsAndBlankLines(t *testing.T) {
+	provider := newParsedPCIIDProvider(t, strings.Join([]string{
 		"10de  NVIDIA Corporation",
 		"\t# Section  With Spaces",
 		"\t1eb8  NVIDIA Tesla T4",
 		"    ",
 		"\t  ",
 		"    # GeForce RTX 40 Series (Ada Lovelace)",
-		"  9999  Malformed",
 		"\t2684  NVIDIA GeForce RTX 4090",
 		"\t2685  NVIDIA GeForce RTX 4090 D",
 	}, "\n")+"\n")
@@ -196,9 +203,6 @@ func TestPCIIDProviderIgnoresIndentedCommentsAndMalformedLines(t *testing.T) {
 		if got := provider.getDeviceName(vendorNVIDIA, deviceID); got != want {
 			t.Fatalf("getDeviceName(%q) = %q, want %q", deviceID, got, want)
 		}
-	}
-	if got := provider.getDeviceName(vendorNVIDIA, "0x9999"); got != "9999" {
-		t.Fatalf("getDeviceName(0x9999) = %q, want %q", got, "9999")
 	}
 }
 
@@ -270,6 +274,8 @@ func TestPCIIDProviderResetsContextOnMalformedParentsAndParsesHierarchy(t *testi
 		"\t\t00  Normal decode",
 		"C 01 BadClassSingleSpace",
 		"\t08  Should Not Attach To 06",
+		"C gg  NonHexClass",
+		"\t09  Should Not Attach Either",
 		"C 02  Network controller",
 		"\t00 BadSubclassSingleSpace",
 		"\t\t01  Should Not Attach To Prev Subclass",
@@ -280,15 +286,31 @@ func TestPCIIDProviderResetsContextOnMalformedParentsAndParsesHierarchy(t *testi
 		"\t\t10DE 1234  Valid Subsystem",
 		"\t2684 BadDeviceSingleSpace",
 		"\t\t10de 5678  Should Not Attach To 2685",
+		"\tgggg  NonHexDevice",
+		"\t\t10de 9abc  Should Not Attach To NonHexDevice",
 		"1002 AMD",
 		"\t744c  Should Not Attach To 10de",
+		"10de  NVIDIA Corporation",
+		" 1002  Leading Space Malformed Vendor",
+		"\t744d  Should Not Attach After Space-Indented Vendor",
+		"10de  NVIDIA Corporation",
+		"zzzz  NonHexVendor",
+		"\t744e  Should Not Attach After NonHexVendor",
+		"10d  ShortVendor",
+		"\t744f  Should Not Attach After ShortVendor",
 	}, "\n")+"\n")
 
 	if got := provider.pciClasses["06"]; got != "Bridge device" {
 		t.Fatalf("pciClasses[06] = %q, want %q", got, "Bridge device")
 	}
+	if _, exists := provider.pciClasses["gg"]; exists {
+		t.Fatalf("non-hex class should not be loaded: %v", provider.pciClasses)
+	}
 	if _, exists := provider.pciSubclasses["0608"]; exists {
 		t.Fatalf("malformed class leaked subclass into previous class: %v", provider.pciSubclasses)
+	}
+	if _, exists := provider.pciSubclasses["0609"]; exists {
+		t.Fatalf("non-hex class leaked subclass into previous class: %v", provider.pciSubclasses)
 	}
 	if _, exists := provider.pciProgIfs["060401"]; exists {
 		t.Fatalf("malformed subclass leaked progIf into previous subclass: %v", provider.pciProgIfs)
@@ -299,11 +321,21 @@ func TestPCIIDProviderResetsContextOnMalformedParentsAndParsesHierarchy(t *testi
 	if got := provider.pciSubsystems["10de:2685"]["10de:1234"]; got != "Valid Subsystem" {
 		t.Fatalf("pciSubsystems[10de:2685][10de:1234] = %q, want %q", got, "Valid Subsystem")
 	}
-	if _, exists := provider.pciSubsystems["10de:2685"]["10de:5678"]; exists {
-		t.Fatalf("malformed device leaked subsystem into previous device: %v", provider.pciSubsystems)
+	for _, leaked := range []string{"10de:5678", "10de:9abc"} {
+		if _, exists := provider.pciSubsystems["10de:2685"][leaked]; exists {
+			t.Fatalf("malformed device leaked subsystem %q into previous device: %v", leaked, provider.pciSubsystems)
+		}
 	}
-	if got := provider.getDeviceName(vendorNVIDIA, "0x744c"); got != "744c" {
-		t.Fatalf("malformed vendor leaked device into 10de: got %q", got)
+	if _, exists := provider.pciVendors["zzzz"]; exists {
+		t.Fatalf("non-hex vendor should not be loaded: %v", provider.pciVendors)
+	}
+	if _, exists := provider.pciVendors["10d"]; exists {
+		t.Fatalf("short vendor should not be loaded: %v", provider.pciVendors)
+	}
+	for _, leakedDev := range []string{"0x744c", "0x744d", "0x744e", "0x744f", "0xgggg"} {
+		if got := provider.getDeviceName(vendorNVIDIA, leakedDev); got != normalizePCIID(leakedDev) {
+			t.Fatalf("malformed parent leaked device %q into 10de: got %q", leakedDev, got)
+		}
 	}
 }
 
@@ -385,8 +417,10 @@ func TestNVIDIAFallbackKnownMappings(t *testing.T) {
 		"0x2230": "NVIDIA RTX A6000",
 		"0x2231": "NVIDIA RTX A5000",
 		"0x2232": "NVIDIA RTX A4500",
+		"0x2235": "NVIDIA A40",
 		"0x25a2": "NVIDIA GeForce RTX 3050 Laptop GPU",
 		"0x25a5": "NVIDIA GeForce RTX 3050 Laptop GPU",
+		"0x25b6": "NVIDIA A16 / A2",
 		"0x25b8": "NVIDIA RTX A2000 Laptop GPU",
 		// Preserved A100 and H100 mappings
 		"0x20b0": "NVIDIA A100-SXM4-40GB",
@@ -414,11 +448,124 @@ func TestNVIDIAFallbackKnownMappings(t *testing.T) {
 	}
 }
 
+func TestGPUInfoResolverDisambiguatesSharedDeviceBySubsystem(t *testing.T) {
+	fallbackResolver := gpuInfoResolver{}
+	fallbackTests := []struct {
+		name           string
+		vendorID       string
+		deviceID       string
+		subsysVendorID string
+		subsysDeviceID string
+		want           string
+	}{
+		{"A16 via subsystem", "0x10de", "0x25b6", "0x10de", "0x14a9", "NVIDIA A16"},
+		{"A2 via subsystem uppercase", "0X10DE", "0X25B6", "0X10DE", "0X157E", "NVIDIA A2"},
+		{"A16/A2 without subsystem", "0x10de", "0x25b6", "", "", "NVIDIA A16 / A2"},
+		{"RTX 3050 Ti Laptop via subsystem", "0x10de", "0x25a2", "0x1028", "0x0baf", "NVIDIA GeForce RTX 3050 Ti Laptop GPU"},
+		{"RTX 3060 Laptop via subsystem", "0x10de", "0x25a2", "0x1d05", "0x1195", "NVIDIA GeForce RTX 3060 Laptop GPU"},
+		{"RTX 3050 Laptop fallback", "0x10de", "0x25a2", "0x1028", "0x9999", "NVIDIA GeForce RTX 3050 Laptop GPU"},
+		{"DGX Display via subsystem", "0x10de", "0x1fb0", "0x10de", "0x1485", "NVIDIA DGX Display"},
+		{"T1000 via subsystem", "0x10de", "0x1fb0", "0x10de", "0x12db", "NVIDIA T1000"},
+		{"Quadro T1000 Mobile fallback", "0x10de", "0x1fb0", "", "", "NVIDIA Quadro T1000 Mobile"},
+		{"Quadro RTX 8000 on 1e30", "0x10de", "0x1e30", "0x10de", "0x129e", "NVIDIA Quadro RTX 8000"},
+		{"Quadro RTX 8000 on 1e78", "0x10de", "0x1e78", "0x10de", "0x13d8", "NVIDIA Quadro RTX 8000"},
+		{"Quadro RTX 6000 on 1e78", "0x10de", "0x1e78", "0x10de", "0x13d9", "NVIDIA Quadro RTX 6000"},
+	}
+	for _, tt := range fallbackTests {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := fallbackResolver.productNameWithSubsystem(tt.vendorID, tt.deviceID, tt.subsysVendorID, tt.subsysDeviceID); got != tt.want {
+				t.Fatalf("productNameWithSubsystem() = %q, want %q", got, tt.want)
+			}
+		})
+	}
+
+	// 验证自定义 pci.ids 的子系统只用于共享 Device ID，不会按 AIB 厂商拆分普通显卡型号。
+	pciResolver := gpuInfoResolver{
+		pciProvider: newParsedPCIIDProvider(t, strings.Join([]string{
+			"10de  NVIDIA Corporation",
+			"\t25b6  Custom A16/A2",
+			"\t\t10de 157e  Custom A2",
+			"\t2684  NVIDIA GeForce RTX 4090",
+			"\t\t1043 889c  ASUS ROG Strix RTX 4090",
+		}, "\n")+"\n"),
+	}
+	if got := pciResolver.productNameWithSubsystem("0x10de", "0x25b6", "0x10de", "0x157e"); got != "Custom A2" {
+		t.Fatalf("shared device with pci.ids subsystem = %q, want %q", got, "Custom A2")
+	}
+	if got := pciResolver.productNameWithSubsystem("0x10de", "0x2684", "0x1043", "0x889c"); got != "NVIDIA GeForce RTX 4090" {
+		t.Fatalf("non-shared device should ignore AIB subsystem name: got %q, want %q", got, "NVIDIA GeForce RTX 4090")
+	}
+}
+
 func TestExamplePCIIDsMirrorsHardcodedNVIDIAProducts(t *testing.T) {
+	examplePath := filepath.Join("..", "examples", "pci.ids")
+	raw, err := os.ReadFile(examplePath)
+	if err != nil {
+		t.Fatalf("failed to read %s: %v", examplePath, err)
+	}
+
+	seenDevices := make(map[string]int)
+	seenSubsystems := make(map[string]int)
+	var currentVendor, currentDevice string
+	for lineNo, line := range strings.Split(strings.TrimSuffix(string(raw), "\n"), "\n") {
+		if !utf8.ValidString(line) {
+			t.Fatalf("examples/pci.ids:%d contains invalid UTF-8", lineNo+1)
+		}
+		if line == "" {
+			continue
+		}
+		if strings.HasPrefix(line, " ") {
+			t.Fatalf("examples/pci.ids:%d has unexpected leading space: %q", lineNo+1, line)
+		}
+		if strings.HasPrefix(line, "#") {
+			continue
+		}
+		if after, ok := strings.CutPrefix(line, "\t\t"); ok {
+			if strings.HasPrefix(after, "\t") || strings.HasPrefix(after, " ") {
+				t.Fatalf("examples/pci.ids:%d has invalid subsystem indentation: %q", lineNo+1, line)
+			}
+			parts := strings.SplitN(after, "  ", 2)
+			if len(parts) != 2 || currentVendor == "" || currentDevice == "" {
+				t.Fatalf("examples/pci.ids:%d has invalid subsystem entry: %q", lineNo+1, line)
+			}
+			subsysParts := strings.Fields(parts[0])
+			if len(subsysParts) != 2 || !isHexID(subsysParts[0], 4) || !isHexID(subsysParts[1], 4) || strings.TrimSpace(parts[1]) == "" {
+				t.Fatalf("examples/pci.ids:%d has invalid subsystem ID/name: %q", lineNo+1, line)
+			}
+			fullKey := currentDevice + ":" + subsysParts[0] + ":" + subsysParts[1]
+			if prev, dup := seenSubsystems[fullKey]; dup {
+				t.Fatalf("examples/pci.ids:%d duplicates subsystem %s from line %d", lineNo+1, fullKey, prev)
+			}
+			seenSubsystems[fullKey] = lineNo + 1
+			continue
+		}
+		if after, ok := strings.CutPrefix(line, "\t"); ok {
+			if strings.HasPrefix(after, " ") {
+				t.Fatalf("examples/pci.ids:%d has space after device tab: %q", lineNo+1, line)
+			}
+			parts := strings.SplitN(after, "  ", 2)
+			if len(parts) != 2 || currentVendor == "" || !isHexID(parts[0], 4) || strings.TrimSpace(parts[1]) == "" {
+				t.Fatalf("examples/pci.ids:%d has invalid device entry: %q", lineNo+1, line)
+			}
+			if prev, dup := seenDevices[parts[0]]; dup {
+				t.Fatalf("examples/pci.ids:%d duplicates device ID %s from line %d", lineNo+1, parts[0], prev)
+			}
+			seenDevices[parts[0]] = lineNo + 1
+			currentDevice = parts[0]
+			continue
+		}
+		parts := strings.SplitN(line, "  ", 2)
+		if len(parts) != 2 || !isHexID(parts[0], 4) || strings.TrimSpace(parts[1]) == "" {
+			t.Fatalf("examples/pci.ids:%d has invalid vendor entry: %q", lineNo+1, line)
+		}
+		currentVendor = parts[0]
+		currentDevice = ""
+	}
+
 	provider := newPCIIDProvider(
 		slog.New(slog.NewTextHandler(io.Discard, nil)),
 		nil,
-		filepath.Join("..", "examples", "pci.ids"),
+		examplePath,
 	)
 
 	if got := provider.getVendorName(vendorNVIDIA); got != "NVIDIA Corporation" {
@@ -434,6 +581,21 @@ func TestExamplePCIIDsMirrorsHardcodedNVIDIAProducts(t *testing.T) {
 		if got := provider.getDeviceName(vendorNVIDIA, deviceID); got != want {
 			t.Fatalf("getDeviceName(%q) = %q, want %q", deviceID, got, want)
 		}
+	}
+
+	wantSubsysCount := 0
+	for deviceID, subsysMap := range nvidiaSubsystemProducts {
+		wantSubsysCount += len(subsysMap)
+		for subsysKey, want := range subsysMap {
+			sv, sd, _ := strings.Cut(subsysKey, ":")
+			got, ok := provider.lookupSubsystemName(vendorNVIDIA, deviceID, sv, sd)
+			if !ok || got != want {
+				t.Fatalf("lookupSubsystemName(%q, %q) = (%q, %v), want (%q, true)", deviceID, subsysKey, got, ok, want)
+			}
+		}
+	}
+	if len(seenSubsystems) != wantSubsysCount {
+		t.Fatalf("examples/pci.ids has %d subsystem entries, want %d", len(seenSubsystems), wantSubsysCount)
 	}
 }
 

@@ -44,7 +44,7 @@ var nvidiaProducts = map[string]string{
 	"0x20f5": "NVIDIA A800 80GB PCIe",
 	"0x2236": "NVIDIA A10",
 	"0x2237": "NVIDIA A10G",
-	"0x25b6": "NVIDIA A16", // Shared with NVIDIA A2
+	"0x25b6": "NVIDIA A16 / A2", // Disambiguated via subsystem ID when available
 
 	// Data Center - Hopper (H-series)
 	"0x2322": "NVIDIA H800 PCIe",
@@ -148,12 +148,41 @@ var nvidiaProducts = map[string]string{
 	"0x2231": "NVIDIA RTX A5000",
 	"0x2232": "NVIDIA RTX A4500",
 	"0x2233": "NVIDIA RTX A5500",
-	"0x2235": "NVIDIA RTX A40",
+	"0x2235": "NVIDIA A40",
 	"0x2571": "NVIDIA RTX A2000",
 	"0x25b8": "NVIDIA RTX A2000 Laptop GPU",
 	"0x26b1": "NVIDIA RTX 6000 Ada",
 	"0x26b2": "NVIDIA RTX 5000 Ada",
 	"0x27b0": "NVIDIA RTX 4000 SFF Ada Generation",
+}
+
+// NVIDIA subsystem ID disambiguation for Device IDs shared by distinct products.
+var nvidiaSubsystemProducts = map[string]map[string]string{
+	"0x1e30": {
+		"1028:129e": "NVIDIA Quadro RTX 8000",
+		"103c:129e": "NVIDIA Quadro RTX 8000",
+		"10de:129e": "NVIDIA Quadro RTX 8000",
+	},
+	"0x1e78": {
+		"10de:13d8": "NVIDIA Quadro RTX 8000",
+		"10de:13d9": "NVIDIA Quadro RTX 6000",
+	},
+	"0x1fb0": {
+		"1028:12db": "NVIDIA T1000",
+		"103c:12db": "NVIDIA T1000",
+		"103c:8a80": "NVIDIA T1000",
+		"10de:12db": "NVIDIA T1000",
+		"10de:1485": "NVIDIA DGX Display",
+		"17aa:12db": "NVIDIA T1000",
+	},
+	"0x25a2": {
+		"1028:0baf": "NVIDIA GeForce RTX 3050 Ti Laptop GPU",
+		"1d05:1195": "NVIDIA GeForce RTX 3060 Laptop GPU",
+	},
+	"0x25b6": {
+		"10de:14a9": "NVIDIA A16",
+		"10de:157e": "NVIDIA A2",
+	},
 }
 
 type gpuInfoResolver struct {
@@ -167,7 +196,7 @@ func (r gpuInfoResolver) vendorName(vendorID string) string {
 		}
 	}
 
-	switch vendorID {
+	switch "0x" + normalizePCIID(vendorID) {
 	case vendorNVIDIA:
 		return "NVIDIA Corporation"
 	case vendorAMD:
@@ -180,14 +209,36 @@ func (r gpuInfoResolver) vendorName(vendorID string) string {
 }
 
 func (r gpuInfoResolver) productName(vendorID, deviceID string) string {
+	return r.productNameWithSubsystem(vendorID, deviceID, "", "")
+}
+
+func (r gpuInfoResolver) productNameWithSubsystem(vendorID, deviceID, subsysVendorID, subsysDeviceID string) string {
+	vendorKey := "0x" + normalizePCIID(vendorID)
+	deviceKey := "0x" + normalizePCIID(deviceID)
+	hasSubsystem := subsysVendorID != "" && subsysDeviceID != ""
+	isSharedNVIDIA := vendorKey == vendorNVIDIA && len(nvidiaSubsystemProducts[deviceKey]) > 0
+
 	if r.pciProvider != nil {
+		if isSharedNVIDIA && hasSubsystem {
+			if name, ok := r.pciProvider.lookupSubsystemName(vendorID, deviceID, subsysVendorID, subsysDeviceID); ok {
+				return name
+			}
+		}
 		if name, ok := r.pciProvider.lookupDeviceName(vendorID, deviceID); ok {
 			return name
 		}
 	}
 
-	if vendorID == vendorNVIDIA {
-		if name, ok := nvidiaProducts[deviceID]; ok {
+	if vendorKey == vendorNVIDIA {
+		if hasSubsystem {
+			subsysKey := normalizePCIID(subsysVendorID) + ":" + normalizePCIID(subsysDeviceID)
+			if subsysMap, ok := nvidiaSubsystemProducts[deviceKey]; ok {
+				if name, ok := subsysMap[subsysKey]; ok {
+					return name
+				}
+			}
+		}
+		if name, ok := nvidiaProducts[deviceKey]; ok {
 			return name
 		}
 	}
