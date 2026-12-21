@@ -173,8 +173,8 @@ func (p *pciIDProvider) load(paths []string, customPath string) {
 		}
 
 		// Handle subsystem lines (double tab)
-		if strings.HasPrefix(line, "\t\t") {
-			line = strings.TrimPrefix(line, "\t\t")
+		if after, ok := strings.CutPrefix(line, "\t\t"); ok {
+			line = after
 			parts := strings.SplitN(line, "  ", 2)
 			if len(parts) >= 2 && currentVendor != "" && currentDevice != "" {
 				subsysID := strings.TrimSpace(parts[0])

@@ -20,13 +20,16 @@ import (
 	"fmt"
 	"log/slog"
 	"os"
+	"syscall"
 
 	"github.com/prometheus/client_golang/prometheus"
 	"github.com/prometheus/procfs/sysfs"
 )
 
-const coolingDevice = "cooling_device"
-const thermalZone = "thermal_zone"
+const (
+	coolingDevice = "cooling_device"
+	thermalZone   = "thermal_zone"
+)
 
 type thermalZoneCollector struct {
 	fs                    sysfs.FS
@@ -71,7 +74,7 @@ func NewThermalZoneCollector(logger *slog.Logger) (Collector, error) {
 func (c *thermalZoneCollector) Update(ch chan<- prometheus.Metric) error {
 	thermalZones, err := c.fs.ClassThermalZoneStats()
 	if err != nil {
-		if errors.Is(err, os.ErrNotExist) || errors.Is(err, os.ErrPermission) || errors.Is(err, os.ErrInvalid) {
+		if errors.Is(err, os.ErrNotExist) || errors.Is(err, os.ErrPermission) || errors.Is(err, os.ErrInvalid) || errors.Is(err, syscall.EINVAL) {
 			c.logger.Debug("Could not read thermal zone stats", "err", err)
 			return ErrNoData
 		}

@@ -23,6 +23,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 
 	"github.com/prometheus/client_golang/prometheus"
@@ -52,7 +53,7 @@ func NewGPUCollector(logger *slog.Logger) (Collector, error) {
 	return &gpuCollector{
 		logger: logger,
 		resolver: gpuInfoResolver{
-			pciProvider: newPCIIDProvider(logger, pciIdsPaths, *pciIdsFile),
+			pciProvider: newPCIIDProvider(logger, pciIDsPaths, *pciIDsFile),
 		},
 	}, nil
 }
@@ -76,12 +77,7 @@ func isGPUDriverLoaded(devicePath string) bool {
 	driverName := filepath.Base(target)
 	// Valid GPU drivers: native drivers + vfio-pci for passthrough
 	validDrivers := []string{"nvidia", "nouveau", "amdgpu", "radeon", "i915", "xe", "vfio-pci"}
-	for _, d := range validDrivers {
-		if driverName == d {
-			return true
-		}
-	}
-	return false
+	return slices.Contains(validDrivers, driverName)
 }
 
 func readNVIDIAGPUUUID(devicePath, busID string) (string, error) {
@@ -109,7 +105,7 @@ func readNVIDIAGPUUUID(devicePath, busID string) (string, error) {
 	}
 
 	var uuid string
-	for _, line := range strings.Split(string(data), "\n") {
+	for line := range strings.SplitSeq(string(data), "\n") {
 		key, value, ok := strings.Cut(line, ":")
 		if !ok || strings.TrimSpace(key) != "GPU UUID" {
 			continue

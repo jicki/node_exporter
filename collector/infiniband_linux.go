@@ -22,15 +22,22 @@ import (
 	"os"
 	"strconv"
 
+	"github.com/alecthomas/kingpin/v2"
 	"github.com/prometheus/client_golang/prometheus"
 	"github.com/prometheus/procfs/sysfs"
 )
 
+var (
+	infinibandDeviceInclude = kingpin.Flag("collector.infiniband.device-include", "Regexp of infiniband devices to include (mutually exclusive to device-exclude).").String()
+	infinibandDeviceExclude = kingpin.Flag("collector.infiniband.device-exclude", "Regexp of infiniband devices to exclude (mutually exclusive to device-include).").String()
+)
+
 type infinibandCollector struct {
-	fs          sysfs.FS
-	metricDescs map[string]*prometheus.Desc
-	logger      *slog.Logger
-	subsystem   string
+	fs           sysfs.FS
+	metricDescs  map[string]*prometheus.Desc
+	logger       *slog.Logger
+	subsystem    string
+	deviceFilter deviceFilter
 }
 
 func init() {
@@ -129,21 +136,29 @@ func NewInfiniBandCollector(logger *slog.Logger) (Collector, error) {
 		)
 	}
 
+	if *infinibandDeviceInclude != "" {
+		i.logger.Info("Parsed flag --collector.infiniband.device-include", "flag", *infinibandDeviceInclude)
+	}
+	if *infinibandDeviceExclude != "" {
+		i.logger.Info("Parsed flag --collector.infiniband.device-exclude", "flag", *infinibandDeviceExclude)
+	}
+	i.deviceFilter = newDeviceFilter(*infinibandDeviceExclude, *infinibandDeviceInclude)
+
 	return &i, nil
 }
 
-func (c *infinibandCollector) pushMetric(ch chan<- prometheus.Metric, name string, value uint64, deviceName string, port string, valueType prometheus.ValueType) {
+func (c *infinibandCollector) pushMetric(ch chan<- prometheus.Metric, name string, value uint64, deviceName, port string, valueType prometheus.ValueType) {
 	ch <- prometheus.MustNewConstMetric(c.metricDescs[name], valueType, float64(value), deviceName, port)
 }
 
-func (c *infinibandCollector) pushCounter(ch chan<- prometheus.Metric, name string, value *uint64, deviceName string, port string) {
+func (c *infinibandCollector) pushCounter(ch chan<- prometheus.Metric, name string, value *uint64, deviceName, port string) {
 	if value != nil {
 		c.pushMetric(ch, name, *value, deviceName, port, prometheus.CounterValue)
 	}
 }
 
 func (c *infinibandCollector) Update(ch chan<- prometheus.Metric) error {
-	devices, err := c.fs.InfiniBandClass()
+	deviceNames, err := c.fs.InfiniBandClassDevices()
 	if err != nil {
 		if errors.Is(err, os.ErrNotExist) {
 			c.logger.Debug("infiniband statistics not found, skipping")
@@ -152,7 +167,16 @@ func (c *infinibandCollector) Update(ch chan<- prometheus.Metric) error {
 		return fmt.Errorf("error obtaining InfiniBand class info: %w", err)
 	}
 
-	for _, device := range devices {
+	for _, name := range deviceNames {
+		if c.deviceFilter.ignored(name) {
+			continue
+		}
+
+		device, err := c.fs.InfiniBandDevice(name)
+		if err != nil {
+			return fmt.Errorf("error obtaining InfiniBand device info: %w", err)
+		}
+
 		infoDesc := prometheus.NewDesc(
 			prometheus.BuildFQName(namespace, c.subsystem, "info"),
 			"Non-numeric data from /sys/class/infiniband/<device>, value is always 1.",
@@ -202,7 +226,7 @@ func (c *infinibandCollector) Update(ch chan<- prometheus.Metric) error {
 
 			// port.HwCounters
 			if port.HwCounters.Lifespan != nil {
-				c.pushMetric(ch, "lifespan_seconds", *(port.HwCounters.Lifespan)/1000, port.Name, portStr, prometheus.GaugeValue)
+				c.pushMetric(ch, "lifespan_seconds", *port.HwCounters.Lifespan/1000, port.Name, portStr, prometheus.GaugeValue)
 			}
 
 			c.pushCounter(ch, "duplicate_requests_packets_total", port.HwCounters.DuplicateRequest, port.Name, portStr)

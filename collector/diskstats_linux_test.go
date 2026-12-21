@@ -24,6 +24,7 @@ import (
 
 	"github.com/prometheus/client_golang/prometheus"
 	"github.com/prometheus/client_golang/prometheus/testutil"
+	"github.com/prometheus/procfs/blockdevice"
 )
 
 type testDiskStatsCollector struct {
@@ -68,6 +69,17 @@ node_disk_ata_write_cache{device="sdc"} 1
 node_disk_ata_write_cache_enabled{device="sda"} 0
 node_disk_ata_write_cache_enabled{device="sdb"} 1
 node_disk_ata_write_cache_enabled{device="sdc"} 0
+# HELP node_disk_device_mapper_backing_device_info Info about the underlying block devices of a device mapper device.
+# TYPE node_disk_device_mapper_backing_device_info gauge
+node_disk_device_mapper_backing_device_info{backing_device="dm-0",device="dm-1"} 1
+node_disk_device_mapper_backing_device_info{backing_device="dm-0",device="dm-2"} 1
+node_disk_device_mapper_backing_device_info{backing_device="dm-0",device="dm-3"} 1
+node_disk_device_mapper_backing_device_info{backing_device="dm-0",device="dm-4"} 1
+node_disk_device_mapper_backing_device_info{backing_device="nvme0n1p3",device="dm-0"} 1
+node_disk_device_mapper_backing_device_info{backing_device="sdi",device="dm-5"} 1
+node_disk_device_mapper_backing_device_info{backing_device="sdj",device="dm-5"} 1
+node_disk_device_mapper_backing_device_info{backing_device="sdk",device="dm-5"} 1
+node_disk_device_mapper_backing_device_info{backing_device="sdl",device="dm-5"} 1
 # HELP node_disk_device_mapper_info Info about disk device mapper.
 # TYPE node_disk_device_mapper_info gauge
 node_disk_device_mapper_info{device="dm-0",lv_layer="",lv_name="",name="nvme0n1_crypt",uuid="CRYPT-LUKS2-jolaulot80fy9zsiobkxyxo7y2dqeho2-nvme0n1_crypt",vg_name=""} 1
@@ -340,5 +352,77 @@ node_disk_written_bytes_total{device="vda"} 1.0938236928e+11
 	err = testutil.GatherAndCompare(reg, strings.NewReader(testcase))
 	if err != nil {
 		t.Fatal(err)
+	}
+}
+
+// TestRotationalLabel verifies that rotationalLabel returns the correct string
+// value from the sysfs file via blockdevice.FS.SysBlockDeviceRotational,
+// fails closed to "0" for missing files, and returns "0" when the file does
+// not exist (preserving backward compatibility with the previous
+// SysBlockDeviceQueueStats zero-value behaviour, issue #3282).
+func TestRotationalLabel(t *testing.T) {
+	fs, err := blockdevice.NewFS("fixtures/proc", "fixtures/sys/diskstats")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	cases := []struct {
+		dev      string
+		expected string
+		desc     string
+	}{
+		{
+			dev:      "sda",
+			expected: "1",
+			desc:     "rotational HDD: file contains '1'",
+		},
+		{
+			dev:      "sdb",
+			expected: "0",
+			desc:     "non-rotational SSD: file contains '0'",
+		},
+		{
+			dev:      "nonexistent_device_xyz",
+			expected: "0",
+			desc:     "missing rotational file: defaults to '0' for backward compat",
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.dev, func(t *testing.T) {
+			got := rotationalLabel(fs, tc.dev)
+			if got != tc.expected {
+				t.Errorf("rotationalLabel(%q): got %q, want %q (%s)",
+					tc.dev, got, tc.expected, tc.desc)
+			}
+		})
+	}
+}
+
+// BenchmarkDiskstatsUpdate measures the full Update() call so that future PRs
+// introducing per-device sysfs I/O regressions are detectable before merge.
+// Run with: go test -bench=BenchmarkDiskstatsUpdate -benchtime=5s ./collector/
+func BenchmarkDiskstatsUpdate(b *testing.B) {
+	*sysPath = "fixtures/sys"
+	*procPath = "fixtures/proc"
+	*udevDataPath = "fixtures/udev/data"
+	*diskstatsDeviceExclude = "^(z?ram|loop|fd|(h|s|v|xv)d[a-z]|nvme\\d+n\\d+p)\\d+$"
+
+	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
+	collector, err := NewDiskstatsCollector(logger)
+	if err != nil {
+		b.Fatal(err)
+	}
+
+	b.ResetTimer()
+	for b.Loop() {
+		ch := make(chan prometheus.Metric, 512)
+		if err := collector.Update(ch); err != nil {
+			b.Fatal(err)
+		}
+		// Drain channel so goroutine doesn't block.
+		for len(ch) > 0 {
+			<-ch
+		}
 	}
 }

@@ -17,6 +17,7 @@ package collector
 
 import (
 	"os"
+	"regexp"
 	"strconv"
 	"strings"
 )
@@ -31,4 +32,23 @@ func readUintFromFile(path string) (uint64, error) {
 		return 0, err
 	}
 	return value, nil
+}
+
+// readIntFromFile reads a signed integer from the given file. Use it for
+// values the kernel prints as signed (e.g. "%ld") and that can be negative.
+func readIntFromFile(path string) (int64, error) {
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return 0, err
+	}
+	return strconv.ParseInt(strings.TrimSpace(string(data)), 10, 64)
+}
+
+var hwmonInvalidMetricChars = regexp.MustCompile("[^a-z0-9:_]")
+
+func cleanMetricName(name string) string {
+	lower := strings.ToLower(name)
+	replaced := hwmonInvalidMetricChars.ReplaceAllLiteralString(lower, "_")
+	cleaned := strings.Trim(replaced, "_")
+	return cleaned
 }

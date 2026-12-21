@@ -23,12 +23,12 @@ import (
 )
 
 var (
-	pciIdsPaths = []string{
+	pciIDsPaths = []string{
 		"/usr/share/misc/pci.ids",
 		"/usr/share/hwdata/pci.ids",
 		"/var/lib/pciutils/pci.ids",
 	}
-	pciIdsFile = kingpin.Flag("collector.pcidevice.idsfile", "Path to pci.ids file to use for PCI and GPU device identification.").String()
+	pciIDsFile = kingpin.Flag("collector.pcidevice.idsfile", "Path to pci.ids file to use for PCI and GPU device identification.").String()
 )
 
 func (p *pciIDProvider) getSubsystemName(vendorID, deviceID, subsysVendorID, subsysDeviceID string) string {

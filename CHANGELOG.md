@@ -1,9 +1,62 @@
 ## master / unreleased
 
-* [CHANGE]
-* [FEATURE]
-* [ENHANCEMENT]
-* [BUGFIX]
+## 1.13.1 / 2026-11-19
+
+* [BUGFIX] btrfs: Fix device_unused_bytes wrapping around during shrink #3827
+* [BUGFIX] textfile: fix panic on a metric without HELP after inconsistent help texts #3866
+
+## 1.13.0 / 2026-11-18
+
+NOTE:
+
+The behavior of `node_cpu_frequency_hertz` has changed. There are two different sources
+of data for this metric. One from the `cpu` collector, one from the `cpufreq` collector.
+Due to historical feature migrations the `cpufreq` collector shares the same subsystem
+as the `cpu` collector. This caused conflicting data behavior. An attempt to fix this
+was introduced in #3318. This behavior has been reverted to the previous behavior in #3795.
+
+A new flag (`--collector.cpufreq.enable-cpufreq-prefix`) has been introduced that gives
+the `cpufreq` a dedicated metric name subsystem (`node_cpufreq_...`). This will likely
+be the default in v2.
+
+* [CHANGE] netstat: Use procfs parsers for netstat, snmp and snmp6 #3796
+* [CHANGE] edac: Fix no data results #3863
+* [CHANGE] nvme: Deprecate metric nvme_namespace_capacity_bytes #3899
+* [FEATURE] Add tainted collector for /proc/sys/kernel/tainted #3745
+* [FEATURE] Add resctrl collector #3797
+* [ENHANCEMENT] netstat: Add new FreeBSD metrics #3334
+* [ENHANCEMENT] Add `chip` label to DRM metrics #3572
+* [ENHANCEMENT] diskstats: add device-mapper backing device info metric #3676
+* [ENHANCEMENT] textfile: support UTF-8 metric and label names #3729
+* [ENHANCEMENT] ksmd: add general_profit metric #3778 #3894
+* [BUGFIX] edac: Fix printf-style formatting in slog call #3759
+* [BUGFIX] fibre_channel: fix crash when attempting to dereference invalid counters #3573
+* [BUGFIX] thermal: Fix collecting Darwin temperatures without CPU power status #3767
+* [BUGFIX] fibrechannel: Fix for ppc64le #3769
+* [BUGFIX] cpu: Revert dup cpu frequency, add node_cpufreq flag #3795
+* [BUGFIX] infiniband: skip sysfs reads for excluded devices #3824
+* [BUGFIX] bcache: Fix btree_read_average_duration_seconds unit #3828
+
+## 1.12.1 / 2026-07-14
+
+* [BUGFIX] perf: Fix perf profiler flag handling #3731
+* [BUGFIX] edac: Fix optional csrow ue_count collection #3734
+
+## 1.12.0 / 2026-07-10
+
+* [FEATURE] mountstats: Add NFS mountpoint info metric #3554
+* [FEATURE] nvmesubsystem: Add new collector #3579
+* [FEATURE] dmmultipath: Add new collector #3581
+* [FEATURE] infiniband: Add device filtering option #3694
+* [ENHANCEMENT] hwmon: disambiguate colliding chip labels #3646
+* [ENHANCEMENT] cpufreq: Add support for cpuinfo_avg_freq #3712
+* [ENHANCEMENT] filesystem: Support ext4 super block emergency_ro flag #3717
+* [ENHANCEMENT] edac: Add per-channel error metrics with DIMM labels #3720
+* [BUGFIX] diskstats: Only enforce mutual exclusivity for non-empty values #3617
+* [BUGFIX] thermal_zone: Handle EINVAL errors gracefully #3657
+* [BUGFIX] filesystem: Add comma separator in mount options #3659
+* [BUGFIX] diskstats: Fix rotational queue stats scrape regression #3686
+* [BUGFIX] filesystem: Prevent panic on mount points with non-UTF-8 names #3687
 
 ## 1.11.2 / 2026-10-09
 

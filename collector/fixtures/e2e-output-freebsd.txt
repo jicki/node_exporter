@@ -99,9 +99,6 @@ node_memory_swap_in_bytes_total 0
 # HELP node_memory_swap_out_bytes_total Bytes paged out to swap devices
 # TYPE node_memory_swap_out_bytes_total counter
 node_memory_swap_out_bytes_total 0
-# HELP node_memory_swap_size_bytes Total swap memory size
-# TYPE node_memory_swap_size_bytes gauge
-node_memory_swap_size_bytes 1.073741824e+09
 # HELP node_memory_swap_used_bytes Currently allocated swap
 # TYPE node_memory_swap_used_bytes gauge
 node_memory_swap_used_bytes 0
@@ -261,9 +258,6 @@ node_xfrm_out_state_proto_error_packets_total 4542
 # HELP node_xfrm_out_state_seq_error_packets_total Sequence error i.e. Sequence number overflow
 # TYPE node_xfrm_out_state_seq_error_packets_total counter
 node_xfrm_out_state_seq_error_packets_total 543
-# HELP node_zfs_arcstats_c_min_bytes ZFS ARC minimum size
-# TYPE node_zfs_arcstats_c_min_bytes gauge
-node_zfs_arcstats_c_min_bytes 1.99743232e+08
 # HELP node_zfs_arcstats_mfu_ghost_size ZFS ARC MFU ghost size
 # TYPE node_zfs_arcstats_mfu_ghost_size gauge
 node_zfs_arcstats_mfu_ghost_size 0

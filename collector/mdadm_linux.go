@@ -117,7 +117,6 @@ var (
 
 func (c *mdadmCollector) Update(ch chan<- prometheus.Metric) error {
 	procFS, err := procfs.NewFS(*procPath)
-
 	if err != nil {
 		return fmt.Errorf("failed to open procfs: %w", err)
 	}
@@ -230,12 +229,14 @@ func (c *mdadmCollector) Update(ch chan<- prometheus.Metric) error {
 	}
 
 	for _, mdraid := range mdraids {
-		ch <- prometheus.MustNewConstMetric(
-			mdraidDisks,
-			prometheus.GaugeValue,
-			float64(mdraid.Disks),
-			mdraid.Device,
-		)
+		if mdraid.Disks != nil {
+			ch <- prometheus.MustNewConstMetric(
+				mdraidDisks,
+				prometheus.GaugeValue,
+				float64(*mdraid.Disks),
+				mdraid.Device,
+			)
+		}
 		ch <- prometheus.MustNewConstMetric(
 			mdraidDegradedDisksDesc,
 			prometheus.GaugeValue,

@@ -264,10 +264,10 @@ func TestGPUCollectorUsesPCIIDsFileFlag(t *testing.T) {
 		t.Fatalf("failed to write pci.ids fixture: %v", err)
 	}
 
-	oldPCIIdsFile := *pciIdsFile
-	*pciIdsFile = path
+	oldPCIIDsFile := *pciIDsFile
+	*pciIDsFile = path
 	t.Cleanup(func() {
-		*pciIdsFile = oldPCIIdsFile
+		*pciIDsFile = oldPCIIDsFile
 	})
 
 	logger := slog.New(slog.NewTextHandler(io.Discard, nil))

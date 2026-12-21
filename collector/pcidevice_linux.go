@@ -161,11 +161,21 @@ func NewPcideviceCollector(logger *slog.Logger) (Collector, error) {
 
 	// Build label names based on whether name resolution is enabled
 	labelNames := append(pcideviceLabelNames,
-		[]string{"parent_segment", "parent_bus", "parent_device", "parent_function",
-			"class_id", "vendor_id", "device_id", "subsystem_vendor_id", "subsystem_device_id", "revision"}...)
+		[]string{
+			"parent_segment",
+			"parent_bus",
+			"parent_device",
+			"parent_function",
+			"class_id",
+			"vendor_id",
+			"device_id",
+			"subsystem_vendor_id",
+			"subsystem_device_id",
+			"revision",
+		}...)
 
 	if c.pciNames {
-		c.pciProvider = newPCIIDProvider(logger, pciIdsPaths, *pciIdsFile)
+		c.pciProvider = newPCIIDProvider(logger, pciIDsPaths, *pciIDsFile)
 		// Add name labels when name resolution is enabled
 		labelNames = append(labelNames, "vendor_name", "device_name", "subsystem_vendor_name", "subsystem_device_name", "class_name")
 	}

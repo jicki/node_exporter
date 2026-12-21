@@ -13,7 +13,7 @@ permissions:
 
 env:
   GNU_TAR_VERSION: "1.35"
-  GO_VERSION: "1.26.0"
+  GO_VERSION: "1.27.1"
 
 # To spin up one of the VMs below, see the "Debug Shell" section here: https://github.com/vmactions
 jobs:
@@ -22,11 +22,13 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Checkout the repository
-        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd  # v6.0.2
-      - name: test-e2e
-        uses: vmactions/freebsd-vm@7ca82f79fe3078fecded6d3a2bff094995447bbd  # v1.4.4
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with:
-          release: "15.0"
+          persist-credentials: false
+      - name: test-e2e
+        uses: vmactions/freebsd-vm@c46abacb49f09938ca4e1702d15d836285d694cc  # v1.5.9
+        with:
+          release: "15"
           copyback: false
           envs: 'GO_VERSION GNU_TAR_VERSION'
           usesh: true
@@ -74,9 +76,11 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Checkout the repository
-        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd  # v6.0.2
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
       - name: test-e2e
-        uses: vmactions/openbsd-vm@9004791062e748d95cc87e499e77485f91888ce1  # v1.3.8
+        uses: vmactions/openbsd-vm@f1ca8bc8ecc5b6ef7218e5b914836e067e1546d3  # v1.4.9
         with:
           copyback: false
           envs: 'GO_VERSION GNU_TAR_VERSION'
@@ -125,9 +129,11 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Checkout the repository
-        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd  # v6.0.2
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
       - name: test-e2e
-        uses: vmactions/netbsd-vm@e04aec09540429f9cebb0e7941f7cd0c0fc3b44f  # v1.3.6
+        uses: vmactions/netbsd-vm@c8a0d7ddb84619a7a8cc4e652efa7950b3fd9f92  # v1.5.2
         with:
           copyback: false
           envs: 'GO_VERSION GNU_TAR_VERSION'
@@ -174,9 +180,11 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Checkout the repository
-        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd  # v6.0.2
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
       - name: test-e2e
-        uses: vmactions/dragonflybsd-vm@323497fa680c1856dd1ba5c4fd89182a9194f649  # v1.2.7
+        uses: vmactions/dragonflybsd-vm@4ab776fa9f914fbea72f13715b451e77e7ef5c41  # v1.3.4
         with:
           copyback: false
           envs: 'GO_VERSION'
@@ -226,9 +234,11 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Checkout the repository
-        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd  # v6.0.2
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
       - name: test-e2e
-        uses: vmactions/solaris-vm@0a231b94365d1911cf62097ef342f6b30d95598f  # v1.3.2
+        uses: vmactions/solaris-vm@1c166978f5a2c1f87f1c9d4d8dd85ae3d1eff6f7  # v1.4.2
         with:
           copyback: false
           envs: 'GO_VERSION'
@@ -286,7 +296,9 @@ jobs:
     runs-on: macos-latest
     steps:
       - name: Checkout the repository
-        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd  # v6.0.2
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
       - name: Install dependencies
         run: |
           brew install \
@@ -318,11 +330,15 @@ jobs:
 
           echo "::group::Print environment information"
           uname -a
+          sw_vers
+          sysctl hw.memsize hw.ncpu
+          diskutil list
+          ifconfig -l
           echo "GOOS: $(go env GOOS)"
           echo "GOARCH: $(go env GOARCH)"
           echo "::endgroup::"
 
           echo "::group::Run End-to-End Tests"
           git config --global --add safe.directory $(pwd)
-          make test-e2e E2E_EXTRA_FLAGS='--collector.diskstats.device-include=disk[04]'
+          make test-e2e E2E_EXTRA_FLAGS='--collector.diskstats.device-include=disk0'
           echo "::endgroup::"
