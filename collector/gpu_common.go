@@ -218,26 +218,25 @@ func (r gpuInfoResolver) productNameWithSubsystem(vendorID, deviceID, subsysVend
 	hasSubsystem := subsysVendorID != "" && subsysDeviceID != ""
 	isSharedNVIDIA := vendorKey == vendorNVIDIA && len(nvidiaSubsystemProducts[deviceKey]) > 0
 
-	if r.pciProvider != nil {
-		if isSharedNVIDIA && hasSubsystem {
+	if isSharedNVIDIA && hasSubsystem {
+		if r.pciProvider != nil {
 			if name, ok := r.pciProvider.lookupSubsystemName(vendorID, deviceID, subsysVendorID, subsysDeviceID); ok {
 				return name
 			}
 		}
+		subsysKey := normalizePCIID(subsysVendorID) + ":" + normalizePCIID(subsysDeviceID)
+		if name, ok := nvidiaSubsystemProducts[deviceKey][subsysKey]; ok {
+			return name
+		}
+	}
+
+	if r.pciProvider != nil {
 		if name, ok := r.pciProvider.lookupDeviceName(vendorID, deviceID); ok {
 			return name
 		}
 	}
 
 	if vendorKey == vendorNVIDIA {
-		if hasSubsystem {
-			subsysKey := normalizePCIID(subsysVendorID) + ":" + normalizePCIID(subsysDeviceID)
-			if subsysMap, ok := nvidiaSubsystemProducts[deviceKey]; ok {
-				if name, ok := subsysMap[subsysKey]; ok {
-					return name
-				}
-			}
-		}
 		if name, ok := nvidiaProducts[deviceKey]; ok {
 			return name
 		}

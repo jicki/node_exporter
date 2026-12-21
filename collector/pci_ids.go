@@ -169,7 +169,7 @@ func (p *pciIDProvider) parse(r io.Reader) error {
 			if !strings.HasPrefix(after, " ") {
 				parts := strings.SplitN(after, "  ", 2)
 				if len(parts) >= 2 {
-					classID := strings.ToLower(strings.TrimSpace(parts[0]))
+					classID := strings.ToLower(parts[0])
 					className := sanitizePCIName(parts[1])
 					if isHexID(classID, 2) && className != "" {
 						p.pciClasses[classID] = className
@@ -186,7 +186,7 @@ func (p *pciIDProvider) parse(r io.Reader) error {
 			if currentBaseClass != "" && !strings.HasPrefix(after, " ") {
 				parts := strings.SplitN(after, "  ", 2)
 				if len(parts) >= 2 {
-					subclassID := strings.ToLower(strings.TrimSpace(parts[0]))
+					subclassID := strings.ToLower(parts[0])
 					subclassName := sanitizePCIName(parts[1])
 					if isHexID(subclassID, 2) && subclassName != "" {
 						// Store as base class + subclass
@@ -204,7 +204,7 @@ func (p *pciIDProvider) parse(r io.Reader) error {
 			if currentSubclass != "" && !strings.HasPrefix(after, " ") {
 				parts := strings.SplitN(after, "  ", 2)
 				if len(parts) >= 2 {
-					progIfID := strings.ToLower(strings.TrimSpace(parts[0]))
+					progIfID := strings.ToLower(parts[0])
 					progIfName := sanitizePCIName(parts[1])
 					if isHexID(progIfID, 2) && progIfName != "" {
 						// Store as base class + subclass + programming interface
@@ -226,7 +226,7 @@ func (p *pciIDProvider) parse(r io.Reader) error {
 			if !strings.HasPrefix(line, " ") {
 				parts := strings.SplitN(line, "  ", 2)
 				if len(parts) >= 2 {
-					vendorID := strings.ToLower(strings.TrimSpace(parts[0]))
+					vendorID := strings.ToLower(parts[0])
 					vendorName := sanitizePCIName(parts[1])
 					if isHexID(vendorID, 4) && vendorName != "" {
 						currentVendor = vendorID
@@ -243,7 +243,7 @@ func (p *pciIDProvider) parse(r io.Reader) error {
 			if currentVendor != "" && !strings.HasPrefix(after, " ") {
 				parts := strings.SplitN(after, "  ", 2)
 				if len(parts) >= 2 {
-					deviceID := strings.ToLower(strings.TrimSpace(parts[0]))
+					deviceID := strings.ToLower(parts[0])
 					deviceName := sanitizePCIName(parts[1])
 					if isHexID(deviceID, 4) && deviceName != "" {
 						currentDevice = deviceID
@@ -262,16 +262,15 @@ func (p *pciIDProvider) parse(r io.Reader) error {
 			if currentVendor != "" && currentDevice != "" && !strings.HasPrefix(after, " ") {
 				parts := strings.SplitN(after, "  ", 2)
 				if len(parts) >= 2 {
-					subsysID := strings.ToLower(strings.TrimSpace(parts[0]))
+					subsysVendor, subsysDevice, ok := strings.Cut(strings.ToLower(parts[0]), " ")
 					subsysName := sanitizePCIName(parts[1])
 					// Convert subsystem ID from "vendor device" format to "vendor:device" format
-					subsysParts := strings.Fields(subsysID)
-					if subsysName != "" && len(subsysParts) == 2 && isHexID(subsysParts[0], 4) && isHexID(subsysParts[1], 4) {
+					if ok && subsysName != "" && isHexID(subsysVendor, 4) && isHexID(subsysDevice, 4) {
 						key := fmt.Sprintf("%s:%s", currentVendor, currentDevice)
 						if p.pciSubsystems[key] == nil {
 							p.pciSubsystems[key] = make(map[string]string)
 						}
-						subsysKey := fmt.Sprintf("%s:%s", subsysParts[0], subsysParts[1])
+						subsysKey := fmt.Sprintf("%s:%s", subsysVendor, subsysDevice)
 						p.pciSubsystems[key][subsysKey] = subsysName
 					}
 				}
