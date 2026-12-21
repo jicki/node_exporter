@@ -17,7 +17,6 @@ package collector
 
 import (
 	"fmt"
-	"strings"
 
 	"github.com/alecthomas/kingpin/v2"
 )
@@ -32,10 +31,10 @@ var (
 )
 
 func (p *pciIDProvider) getSubsystemName(vendorID, deviceID, subsysVendorID, subsysDeviceID string) string {
-	vendorID = strings.ToLower(strings.TrimPrefix(vendorID, "0x"))
-	deviceID = strings.ToLower(strings.TrimPrefix(deviceID, "0x"))
-	subsysVendorID = strings.ToLower(strings.TrimPrefix(subsysVendorID, "0x"))
-	subsysDeviceID = strings.ToLower(strings.TrimPrefix(subsysDeviceID, "0x"))
+	vendorID = normalizePCIID(vendorID)
+	deviceID = normalizePCIID(deviceID)
+	subsysVendorID = normalizePCIID(subsysVendorID)
+	subsysDeviceID = normalizePCIID(subsysDeviceID)
 
 	key := fmt.Sprintf("%s:%s", vendorID, deviceID)
 	subsysKey := fmt.Sprintf("%s:%s", subsysVendorID, subsysDeviceID)
@@ -49,7 +48,7 @@ func (p *pciIDProvider) getSubsystemName(vendorID, deviceID, subsysVendorID, sub
 }
 
 func (p *pciIDProvider) getClassName(classID string) string {
-	classID = strings.ToLower(strings.TrimPrefix(classID, "0x"))
+	classID = normalizePCIID(classID)
 
 	// Try to find the programming interface first (6 digits)
 	if len(classID) >= 6 {

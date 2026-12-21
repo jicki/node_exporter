@@ -159,7 +159,7 @@ type gpuInfoResolver struct {
 
 func (r gpuInfoResolver) vendorName(vendorID string) string {
 	if r.pciProvider != nil {
-		if name := r.pciProvider.getVendorName(vendorID); pciIDLookupMatched(name, vendorID) {
+		if name, ok := r.pciProvider.lookupVendorName(vendorID); ok {
 			return name
 		}
 	}
@@ -178,7 +178,7 @@ func (r gpuInfoResolver) vendorName(vendorID string) string {
 
 func (r gpuInfoResolver) productName(vendorID, deviceID string) string {
 	if r.pciProvider != nil {
-		if name := r.pciProvider.getDeviceName(vendorID, deviceID); pciIDLookupMatched(name, deviceID) {
+		if name, ok := r.pciProvider.lookupDeviceName(vendorID, deviceID); ok {
 			return name
 		}
 	}
@@ -190,10 +190,6 @@ func (r gpuInfoResolver) productName(vendorID, deviceID string) string {
 	}
 
 	return deviceID
-}
-
-func pciIDLookupMatched(name, id string) bool {
-	return name != normalizePCIID(id)
 }
 
 func normalizePCIID(id string) string {

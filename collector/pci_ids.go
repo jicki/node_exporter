@@ -16,6 +16,7 @@ package collector
 import (
 	"bufio"
 	"fmt"
+	"io"
 	"log/slog"
 	"os"
 	"strings"
@@ -32,17 +33,23 @@ type pciIDProvider struct {
 }
 
 func newPCIIDProvider(logger *slog.Logger, paths []string, customPath string) *pciIDProvider {
-	p := &pciIDProvider{
-		logger:        logger,
-		pciVendors:    make(map[string]string),
-		pciDevices:    make(map[string]map[string]string),
-		pciSubsystems: make(map[string]map[string]string),
-		pciClasses:    make(map[string]string),
-		pciSubclasses: make(map[string]string),
-		pciProgIfs:    make(map[string]string),
-	}
+	p := &pciIDProvider{logger: logger}
+	p.reset()
 	p.load(paths, customPath)
 	return p
+}
+
+func (p *pciIDProvider) reset() {
+	p.pciVendors = make(map[string]string)
+	p.pciDevices = make(map[string]map[string]string)
+	p.pciSubsystems = make(map[string]map[string]string)
+	p.pciClasses = make(map[string]string)
+	p.pciSubclasses = make(map[string]string)
+	p.pciProgIfs = make(map[string]string)
+}
+
+func sanitizePCIName(name string) string {
+	return strings.TrimSpace(strings.ToValidUTF8(name, ""))
 }
 
 func (p *pciIDProvider) load(paths []string, customPath string) {
@@ -80,117 +87,17 @@ func (p *pciIDProvider) load(paths []string, customPath string) {
 	}
 	defer file.Close()
 
-	scanner := bufio.NewScanner(file)
-	var currentVendor, currentDevice, currentBaseClass, currentSubclass string
-	var inClassContext bool
-
-	for scanner.Scan() {
-		line := scanner.Text()
-		trimmed := strings.TrimSpace(line)
-		if trimmed == "" || strings.HasPrefix(trimmed, "#") {
-			continue
+	if err := p.parse(file); err != nil {
+		p.debug("Failed to scan PCI IDs file", "error", err)
+		if customPath != "" {
+			p.warn("Failed to load PCI IDs file",
+				"flag", "--collector.pcidevice.idsfile",
+				"configured_file", customPath,
+				"loaded", false,
+				"error", err,
+			)
 		}
-
-		// Handle class lines (starts with 'C')
-		if strings.HasPrefix(line, "C ") {
-			parts := strings.SplitN(line, "  ", 2)
-			if len(parts) >= 2 {
-				classID := strings.TrimSpace(parts[0][1:]) // Remove 'C' prefix
-				className := strings.TrimSpace(parts[1])
-				if classID != "" {
-					p.pciClasses[classID] = className
-					currentBaseClass = classID
-					currentSubclass = ""
-					inClassContext = true
-				}
-			}
-			continue
-		}
-
-		// Handle subclass lines (single tab after class)
-		if strings.HasPrefix(line, "\t") && !strings.HasPrefix(line, "\t\t") && inClassContext {
-			line = strings.TrimPrefix(line, "\t")
-			parts := strings.SplitN(line, "  ", 2)
-			if len(parts) >= 2 && currentBaseClass != "" {
-				subclassID := strings.TrimSpace(parts[0])
-				subclassName := strings.TrimSpace(parts[1])
-				if subclassID != "" {
-					// Store as base class + subclass
-					fullClassID := currentBaseClass + subclassID
-					p.pciSubclasses[fullClassID] = subclassName
-					currentSubclass = fullClassID
-				}
-			}
-			continue
-		}
-
-		// Handle programming interface lines (double tab after subclass)
-		if strings.HasPrefix(line, "\t\t") && !strings.HasPrefix(line, "\t\t\t") && inClassContext {
-			line = strings.TrimPrefix(line, "\t\t")
-			parts := strings.SplitN(line, "  ", 2)
-			if len(parts) >= 2 && currentSubclass != "" {
-				progIfID := strings.TrimSpace(parts[0])
-				progIfName := strings.TrimSpace(parts[1])
-				if progIfID != "" {
-					// Store as base class + subclass + programming interface
-					fullClassID := currentSubclass + progIfID
-					p.pciProgIfs[fullClassID] = progIfName
-				}
-			}
-			continue
-		}
-
-		// Handle vendor lines (no leading whitespace, not starting with 'C')
-		if !strings.HasPrefix(line, "\t") && !strings.HasPrefix(line, " ") && !strings.HasPrefix(line, "C ") {
-			parts := strings.SplitN(line, "  ", 2)
-			if len(parts) >= 2 {
-				vendorID := strings.TrimSpace(parts[0])
-				if vendorID != "" {
-					currentVendor = vendorID
-					p.pciVendors[currentVendor] = strings.TrimSpace(parts[1])
-					currentDevice = ""
-					inClassContext = false
-				}
-			}
-			continue
-		}
-
-		// Handle device lines (single tab)
-		if strings.HasPrefix(line, "\t") && !strings.HasPrefix(line, "\t\t") {
-			line = strings.TrimPrefix(line, "\t")
-			parts := strings.SplitN(line, "  ", 2)
-			if len(parts) >= 2 && currentVendor != "" {
-				deviceID := strings.TrimSpace(parts[0])
-				if deviceID != "" {
-					currentDevice = deviceID
-					if p.pciDevices[currentVendor] == nil {
-						p.pciDevices[currentVendor] = make(map[string]string)
-					}
-					p.pciDevices[currentVendor][currentDevice] = strings.TrimSpace(parts[1])
-				}
-			}
-			continue
-		}
-
-		// Handle subsystem lines (double tab)
-		if after, ok := strings.CutPrefix(line, "\t\t"); ok {
-			line = after
-			parts := strings.SplitN(line, "  ", 2)
-			if len(parts) >= 2 && currentVendor != "" && currentDevice != "" {
-				subsysID := strings.TrimSpace(parts[0])
-				subsysName := strings.TrimSpace(parts[1])
-				key := fmt.Sprintf("%s:%s", currentVendor, currentDevice)
-				if p.pciSubsystems[key] == nil {
-					p.pciSubsystems[key] = make(map[string]string)
-				}
-				// Convert subsystem ID from "vendor device" format to "vendor:device" format
-				subsysParts := strings.Fields(subsysID)
-				if len(subsysParts) == 2 {
-					subsysKey := fmt.Sprintf("%s:%s", subsysParts[0], subsysParts[1])
-					p.pciSubsystems[key][subsysKey] = subsysName
-				}
-			}
-		}
+		return
 	}
 
 	// Debug summary
@@ -227,6 +134,142 @@ func (p *pciIDProvider) load(paths []string, customPath string) {
 	}
 }
 
+func (p *pciIDProvider) parse(r io.Reader) error {
+	scanner := bufio.NewScanner(r)
+	var currentVendor, currentDevice, currentBaseClass, currentSubclass string
+	var inClassContext bool
+
+	for scanner.Scan() {
+		line := scanner.Text()
+		trimmed := strings.TrimSpace(line)
+		if trimmed == "" || strings.HasPrefix(trimmed, "#") {
+			continue
+		}
+
+		// Handle class lines (starts with 'C ')
+		if after, ok := strings.CutPrefix(line, "C "); ok {
+			inClassContext = true
+			currentVendor = ""
+			currentDevice = ""
+			currentBaseClass = ""
+			currentSubclass = ""
+			parts := strings.SplitN(after, "  ", 2)
+			if len(parts) >= 2 {
+				classID := strings.ToLower(strings.TrimSpace(parts[0]))
+				className := sanitizePCIName(parts[1])
+				if classID != "" && className != "" {
+					p.pciClasses[classID] = className
+					currentBaseClass = classID
+				}
+			}
+			continue
+		}
+
+		// Handle subclass lines (single tab after class)
+		if after, ok := strings.CutPrefix(line, "\t"); ok && !strings.HasPrefix(after, "\t") && inClassContext {
+			currentSubclass = ""
+			if currentBaseClass != "" && !strings.HasPrefix(after, " ") {
+				parts := strings.SplitN(after, "  ", 2)
+				if len(parts) >= 2 {
+					subclassID := strings.ToLower(strings.TrimSpace(parts[0]))
+					subclassName := sanitizePCIName(parts[1])
+					if subclassID != "" && subclassName != "" {
+						// Store as base class + subclass
+						fullClassID := currentBaseClass + subclassID
+						p.pciSubclasses[fullClassID] = subclassName
+						currentSubclass = fullClassID
+					}
+				}
+			}
+			continue
+		}
+
+		// Handle programming interface lines (double tab after subclass)
+		if after, ok := strings.CutPrefix(line, "\t\t"); ok && !strings.HasPrefix(after, "\t") && inClassContext {
+			if currentSubclass != "" && !strings.HasPrefix(after, " ") {
+				parts := strings.SplitN(after, "  ", 2)
+				if len(parts) >= 2 {
+					progIfID := strings.ToLower(strings.TrimSpace(parts[0]))
+					progIfName := sanitizePCIName(parts[1])
+					if progIfID != "" && progIfName != "" {
+						// Store as base class + subclass + programming interface
+						fullClassID := currentSubclass + progIfID
+						p.pciProgIfs[fullClassID] = progIfName
+					}
+				}
+			}
+			continue
+		}
+
+		// Handle vendor lines (no leading whitespace, not starting with 'C ')
+		if !strings.HasPrefix(line, "\t") && !strings.HasPrefix(line, " ") {
+			currentVendor = ""
+			currentDevice = ""
+			currentBaseClass = ""
+			currentSubclass = ""
+			inClassContext = false
+			parts := strings.SplitN(line, "  ", 2)
+			if len(parts) >= 2 {
+				vendorID := strings.ToLower(strings.TrimSpace(parts[0]))
+				vendorName := sanitizePCIName(parts[1])
+				if vendorID != "" && vendorName != "" {
+					currentVendor = vendorID
+					p.pciVendors[currentVendor] = vendorName
+				}
+			}
+			continue
+		}
+
+		// Handle device lines (single tab)
+		if after, ok := strings.CutPrefix(line, "\t"); ok && !strings.HasPrefix(after, "\t") {
+			currentDevice = ""
+			if currentVendor != "" && !strings.HasPrefix(after, " ") {
+				parts := strings.SplitN(after, "  ", 2)
+				if len(parts) >= 2 {
+					deviceID := strings.ToLower(strings.TrimSpace(parts[0]))
+					deviceName := sanitizePCIName(parts[1])
+					if deviceID != "" && deviceName != "" {
+						currentDevice = deviceID
+						if p.pciDevices[currentVendor] == nil {
+							p.pciDevices[currentVendor] = make(map[string]string)
+						}
+						p.pciDevices[currentVendor][currentDevice] = deviceName
+					}
+				}
+			}
+			continue
+		}
+
+		// Handle subsystem lines (double tab)
+		if after, ok := strings.CutPrefix(line, "\t\t"); ok && !strings.HasPrefix(after, "\t") {
+			if currentVendor != "" && currentDevice != "" && !strings.HasPrefix(after, " ") {
+				parts := strings.SplitN(after, "  ", 2)
+				if len(parts) >= 2 {
+					subsysID := strings.ToLower(strings.TrimSpace(parts[0]))
+					subsysName := sanitizePCIName(parts[1])
+					// Convert subsystem ID from "vendor device" format to "vendor:device" format
+					subsysParts := strings.Fields(subsysID)
+					if subsysName != "" && len(subsysParts) == 2 {
+						key := fmt.Sprintf("%s:%s", currentVendor, currentDevice)
+						if p.pciSubsystems[key] == nil {
+							p.pciSubsystems[key] = make(map[string]string)
+						}
+						subsysKey := fmt.Sprintf("%s:%s", subsysParts[0], subsysParts[1])
+						p.pciSubsystems[key][subsysKey] = subsysName
+					}
+				}
+			}
+		}
+	}
+
+	if err := scanner.Err(); err != nil {
+		p.reset()
+		return err
+	}
+
+	return nil
+}
+
 func (p *pciIDProvider) debug(msg string, args ...any) {
 	if p.logger != nil {
 		p.logger.Debug(msg, args...)
@@ -245,22 +288,33 @@ func (p *pciIDProvider) warn(msg string, args ...any) {
 	}
 }
 
+func (p *pciIDProvider) lookupVendorName(vendorID string) (string, bool) {
+	vendorID = normalizePCIID(vendorID)
+	name, ok := p.pciVendors[vendorID]
+	return name, ok && name != ""
+}
+
 func (p *pciIDProvider) getVendorName(vendorID string) string {
-	vendorID = strings.ToLower(strings.TrimPrefix(vendorID, "0x"))
-	if name, ok := p.pciVendors[vendorID]; ok {
+	if name, ok := p.lookupVendorName(vendorID); ok {
 		return name
 	}
-	return vendorID
+	return normalizePCIID(vendorID)
+}
+
+func (p *pciIDProvider) lookupDeviceName(vendorID, deviceID string) (string, bool) {
+	vendorID = normalizePCIID(vendorID)
+	deviceID = normalizePCIID(deviceID)
+
+	if devices, ok := p.pciDevices[vendorID]; ok {
+		name, ok := devices[deviceID]
+		return name, ok && name != ""
+	}
+	return "", false
 }
 
 func (p *pciIDProvider) getDeviceName(vendorID, deviceID string) string {
-	vendorID = strings.ToLower(strings.TrimPrefix(vendorID, "0x"))
-	deviceID = strings.ToLower(strings.TrimPrefix(deviceID, "0x"))
-
-	if devices, ok := p.pciDevices[vendorID]; ok {
-		if name, ok := devices[deviceID]; ok {
-			return name
-		}
+	if name, ok := p.lookupDeviceName(vendorID, deviceID); ok {
+		return name
 	}
-	return deviceID
+	return normalizePCIID(deviceID)
 }

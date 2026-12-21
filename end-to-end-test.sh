@@ -26,8 +26,8 @@ supported_collectors() {
       if ./tools/tools match ${file} > /dev/null 2>&1; then
         if grep -h -E -o -- "registerCollector\(" ${file} > /dev/null 2>&1; then
           supported="${supported} ${collector}"
+          break
         fi
-        break
       fi
     done
   done
@@ -96,6 +96,7 @@ COLLECTORS
 supported_enabled_collectors=$(supported_collectors "${enabled_collectors}")
 
 disabled_collectors=$(cat << COLLECTORS
+  gpu
   selinux
   filesystem
   timex

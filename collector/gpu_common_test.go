@@ -14,6 +14,7 @@
 package collector
 
 import (
+	"bufio"
 	"bytes"
 	"io"
 	"log/slog"
@@ -21,6 +22,9 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"unicode/utf8"
+
+	"github.com/prometheus/client_golang/prometheus"
 )
 
 func TestGPUInfoResolverPrefersPCIIDsNames(t *testing.T) {
@@ -196,6 +200,156 @@ func TestPCIIDProviderIgnoresIndentedCommentsAndMalformedLines(t *testing.T) {
 	if got := provider.getDeviceName(vendorNVIDIA, "0x9999"); got != "9999" {
 		t.Fatalf("getDeviceName(0x9999) = %q, want %q", got, "9999")
 	}
+}
+
+func TestPCIIDProviderSanitizesInvalidUTF8(t *testing.T) {
+	provider := newParsedPCIIDProvider(t, strings.Join([]string{
+		"10de  NVIDIA \xff Corporation",
+		"\t2685  NVIDIA \xfe GeForce RTX 4090 D",
+		"C 03  Display \xff controller",
+		"\t00  VGA \xfe controller",
+		"\t\t00  VGA \xfd interface",
+	}, "\n")+"\n")
+
+	vendor := provider.getVendorName(vendorNVIDIA)
+	if !utf8.ValidString(vendor) || vendor != "NVIDIA  Corporation" {
+		t.Fatalf("getVendorName() = %q, want valid UTF-8 %q", vendor, "NVIDIA  Corporation")
+	}
+
+	model := provider.getDeviceName(vendorNVIDIA, "0x2685")
+	if !utf8.ValidString(model) || model != "NVIDIA  GeForce RTX 4090 D" {
+		t.Fatalf("getDeviceName() = %q, want valid UTF-8 %q", model, "NVIDIA  GeForce RTX 4090 D")
+	}
+
+	desc := prometheus.NewDesc("node_gpu_info", "GPU info", []string{"vendor", "model"}, nil)
+	if _, err := prometheus.NewConstMetric(desc, prometheus.GaugeValue, 1, vendor, model); err != nil {
+		t.Fatalf("NewConstMetric failed for sanitized labels: %v", err)
+	}
+
+	if got := provider.pciClasses["03"]; !utf8.ValidString(got) || got != "Display  controller" {
+		t.Fatalf("pciClasses[03] = %q, want %q", got, "Display  controller")
+	}
+	if got := provider.pciSubclasses["0300"]; !utf8.ValidString(got) || got != "VGA  controller" {
+		t.Fatalf("pciSubclasses[0300] = %q, want %q", got, "VGA  controller")
+	}
+	if got := provider.pciProgIfs["030000"]; !utf8.ValidString(got) || got != "VGA  interface" {
+		t.Fatalf("pciProgIfs[030000] = %q, want %q", got, "VGA  interface")
+	}
+}
+
+func TestPCIIDProviderCaseInsensitiveAndRejectsEmptyNames(t *testing.T) {
+	provider := newParsedPCIIDProvider(t, strings.Join([]string{
+		"10DE  NVIDIA Custom",
+		"\t1EB8  Custom T4",
+		"\t2685    ",
+		"1002    ",
+	}, "\n")+"\n")
+
+	resolver := gpuInfoResolver{pciProvider: provider}
+
+	if got := resolver.vendorName("0X10DE"); got != "NVIDIA Custom" {
+		t.Fatalf("vendorName(0X10DE) = %q, want %q", got, "NVIDIA Custom")
+	}
+	if got := resolver.productName("0X10DE", "0X1EB8"); got != "Custom T4" {
+		t.Fatalf("productName(0X10DE, 0X1EB8) = %q, want %q", got, "Custom T4")
+	}
+	// 空设备名称不得覆盖内置回退表。
+	if got := resolver.productName(vendorNVIDIA, "0x2685"); got != "NVIDIA GeForce RTX 4090 D" {
+		t.Fatalf("productName(0x10de, 0x2685) = %q, want %q", got, "NVIDIA GeForce RTX 4090 D")
+	}
+	// 空厂商名称不得覆盖默认厂商回退。
+	if got := resolver.vendorName(vendorAMD); got != "AMD/ATI" {
+		t.Fatalf("vendorName(0x1002) = %q, want %q", got, "AMD/ATI")
+	}
+}
+
+func TestPCIIDProviderResetsContextOnMalformedParentsAndParsesHierarchy(t *testing.T) {
+	provider := newParsedPCIIDProvider(t, strings.Join([]string{
+		"C 06  Bridge device",
+		"\t04  PCI bridge",
+		"\t\t00  Normal decode",
+		"C 01 BadClassSingleSpace",
+		"\t08  Should Not Attach To 06",
+		"C 02  Network controller",
+		"\t00 BadSubclassSingleSpace",
+		"\t\t01  Should Not Attach To Prev Subclass",
+		"\t01  Token ring",
+		"\t\t02  Valid ProgIf",
+		"10de  NVIDIA Corporation",
+		"\t2685  NVIDIA GeForce RTX 4090 D",
+		"\t\t10DE 1234  Valid Subsystem",
+		"\t2684 BadDeviceSingleSpace",
+		"\t\t10de 5678  Should Not Attach To 2685",
+		"1002 AMD",
+		"\t744c  Should Not Attach To 10de",
+	}, "\n")+"\n")
+
+	if got := provider.pciClasses["06"]; got != "Bridge device" {
+		t.Fatalf("pciClasses[06] = %q, want %q", got, "Bridge device")
+	}
+	if _, exists := provider.pciSubclasses["0608"]; exists {
+		t.Fatalf("malformed class leaked subclass into previous class: %v", provider.pciSubclasses)
+	}
+	if _, exists := provider.pciProgIfs["060401"]; exists {
+		t.Fatalf("malformed subclass leaked progIf into previous subclass: %v", provider.pciProgIfs)
+	}
+	if got := provider.pciProgIfs["020102"]; got != "Valid ProgIf" {
+		t.Fatalf("pciProgIfs[020102] = %q, want %q", got, "Valid ProgIf")
+	}
+	if got := provider.pciSubsystems["10de:2685"]["10de:1234"]; got != "Valid Subsystem" {
+		t.Fatalf("pciSubsystems[10de:2685][10de:1234] = %q, want %q", got, "Valid Subsystem")
+	}
+	if _, exists := provider.pciSubsystems["10de:2685"]["10de:5678"]; exists {
+		t.Fatalf("malformed device leaked subsystem into previous device: %v", provider.pciSubsystems)
+	}
+	if got := provider.getDeviceName(vendorNVIDIA, "0x744c"); got != "744c" {
+		t.Fatalf("malformed vendor leaked device into 10de: got %q", got)
+	}
+}
+
+func TestPCIIDProviderHandlesScannerErrors(t *testing.T) {
+	p := &pciIDProvider{}
+	p.reset()
+	oversized := "10de  NVIDIA Corporation\n\t2685  " + strings.Repeat("a", bufio.MaxScanTokenSize+1) + "\n"
+	if err := p.parse(strings.NewReader(oversized)); err == nil {
+		t.Fatal("parse() returned nil error for oversized line, want error")
+	}
+	if len(p.pciVendors) != 0 || len(p.pciDevices) != 0 {
+		t.Fatalf("expected maps to be reset on scanner error, got vendors=%v devices=%v", p.pciVendors, p.pciDevices)
+	}
+
+	// 将目录作为自定义文件传入，用于触发文件打开后扫描阶段读取失败。
+	dirPath := t.TempDir()
+	var logs bytes.Buffer
+	logger := slog.New(slog.NewJSONHandler(&logs, &slog.HandlerOptions{Level: slog.LevelInfo}))
+	provider := newPCIIDProvider(logger, nil, dirPath)
+	if len(provider.pciVendors) != 0 {
+		t.Fatalf("expected empty vendors on directory scan failure, got %v", provider.pciVendors)
+	}
+	logOutput := logs.String()
+	for _, want := range []string{
+		`"level":"WARN"`,
+		`"msg":"Failed to load PCI IDs file"`,
+		`"loaded":false`,
+	} {
+		if !strings.Contains(logOutput, want) {
+			t.Fatalf("expected log to contain %s, got %s", want, logOutput)
+		}
+	}
+	if strings.Contains(logOutput, `"loaded":true`) {
+		t.Fatalf("did not expect loaded:true log on scanner failure, got %s", logOutput)
+	}
+}
+
+func newParsedPCIIDProvider(t *testing.T, content string) *pciIDProvider {
+	t.Helper()
+
+	p := &pciIDProvider{logger: slog.New(slog.NewTextHandler(io.Discard, nil))}
+	p.reset()
+	if err := p.parse(strings.NewReader(content)); err != nil {
+		t.Fatalf("parse() failed: %v", err)
+	}
+	return p
 }
 
 func TestExamplePCIIDsMirrorsHardcodedNVIDIAProducts(t *testing.T) {
