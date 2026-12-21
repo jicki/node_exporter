@@ -2,7 +2,7 @@
 # This mirrors the built-in NVIDIA fallback table in collector/gpu_common.go.
 
 10de  NVIDIA Corporation
-	# Data Center - Tesla
+# Data Center - Tesla
 	1eb8  NVIDIA Tesla T4
 	1db4  NVIDIA Tesla V100-PCIE-16GB
 	1db5  NVIDIA Tesla V100-PCIE-32GB
@@ -12,7 +12,7 @@
 	1e30  NVIDIA Tesla T4
 	1e37  NVIDIA Tesla T4
 
-	# Data Center - Ampere (A-series)
+# Data Center - Ampere (A-series)
 	20b0  NVIDIA A100-SXM4-40GB
 	20b2  NVIDIA A100-SXM4-40GB
 	20b5  NVIDIA A100-SXM4-80GB
@@ -24,21 +24,21 @@
 	2237  NVIDIA A10G
 	25b6  NVIDIA A16
 
-	# Data Center - Hopper (H-series)
+# Data Center - Hopper (H-series)
 	2330  NVIDIA H100-PCIE
 	2331  NVIDIA H100-SXM5-80GB
 	2339  NVIDIA H100-NVL
 	233a  NVIDIA H800-PCIE
 	233d  NVIDIA H800-SXM5
 
-	# Data Center - Ada Lovelace (L-series)
+# Data Center - Ada Lovelace (L-series)
 	26b5  NVIDIA L40
 	26b9  NVIDIA L40S
 	26ba  NVIDIA L20
 	27b0  NVIDIA L4
 	27b6  NVIDIA L2
 
-	# GeForce RTX 50 Series (Blackwell)
+# GeForce RTX 50 Series (Blackwell)
 	2b85  NVIDIA GeForce RTX 5090
 	2c02  NVIDIA GeForce RTX 5080
 	2980  NVIDIA GeForce RTX 5090
@@ -49,9 +49,9 @@
 	2c2c  NVIDIA GeForce RTX 5080
 	2c59  NVIDIA GeForce RTX 5080
 
-	# GeForce RTX 40 Series (Ada Lovelace)
+# GeForce RTX 40 Series (Ada Lovelace)
 	2684  NVIDIA GeForce RTX 4090
-	2685  NVIDIA GeForce RTX 4090
+	2685  NVIDIA GeForce RTX 4090 D
 	2702  NVIDIA GeForce RTX 4080 SUPER
 	2704  NVIDIA GeForce RTX 4080
 	2705  NVIDIA GeForce RTX 4070 Ti SUPER
@@ -64,7 +64,7 @@
 	28a0  NVIDIA GeForce RTX 4080
 	28a1  NVIDIA GeForce RTX 4090
 
-	# GeForce RTX 30 Series (Ampere)
+# GeForce RTX 30 Series (Ampere)
 	2204  NVIDIA GeForce RTX 3090
 	2205  NVIDIA GeForce RTX 3090 Ti
 	2206  NVIDIA GeForce RTX 3080
@@ -86,7 +86,7 @@
 	2560  NVIDIA GeForce RTX 3060
 	2563  NVIDIA GeForce RTX 3050 Ti
 
-	# GeForce RTX 20 Series (Turing)
+# GeForce RTX 20 Series (Turing)
 	1e04  NVIDIA GeForce RTX 2080 Ti
 	1e07  NVIDIA GeForce RTX 2080 Ti
 	1e82  NVIDIA GeForce RTX 2080
@@ -102,7 +102,7 @@
 	1f42  NVIDIA GeForce RTX 2060
 	1f47  NVIDIA GeForce RTX 2060 SUPER
 
-	# GeForce GTX 16 Series (Turing)
+# GeForce GTX 16 Series (Turing)
 	1f82  NVIDIA GeForce GTX 1650
 	1f91  NVIDIA GeForce GTX 1650
 	1f92  NVIDIA GeForce GTX 1650
@@ -112,7 +112,7 @@
 	2188  NVIDIA GeForce GTX 1650
 	21c4  NVIDIA GeForce GTX 1660 SUPER
 
-	# Quadro/Professional
+# Quadro/Professional
 	1e36  NVIDIA Quadro RTX 6000
 	1e78  NVIDIA Quadro RTX 6000
 	1eb0  NVIDIA Quadro RTX 5000

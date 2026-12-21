@@ -86,7 +86,8 @@ func (p *pciIDProvider) load(paths []string, customPath string) {
 
 	for scanner.Scan() {
 		line := scanner.Text()
-		if line == "" || strings.HasPrefix(line, "#") {
+		trimmed := strings.TrimSpace(line)
+		if trimmed == "" || strings.HasPrefix(trimmed, "#") {
 			continue
 		}
 
@@ -96,9 +97,12 @@ func (p *pciIDProvider) load(paths []string, customPath string) {
 			if len(parts) >= 2 {
 				classID := strings.TrimSpace(parts[0][1:]) // Remove 'C' prefix
 				className := strings.TrimSpace(parts[1])
-				p.pciClasses[classID] = className
-				currentBaseClass = classID
-				inClassContext = true
+				if classID != "" {
+					p.pciClasses[classID] = className
+					currentBaseClass = classID
+					currentSubclass = ""
+					inClassContext = true
+				}
 			}
 			continue
 		}
@@ -110,10 +114,12 @@ func (p *pciIDProvider) load(paths []string, customPath string) {
 			if len(parts) >= 2 && currentBaseClass != "" {
 				subclassID := strings.TrimSpace(parts[0])
 				subclassName := strings.TrimSpace(parts[1])
-				// Store as base class + subclass
-				fullClassID := currentBaseClass + subclassID
-				p.pciSubclasses[fullClassID] = subclassName
-				currentSubclass = fullClassID
+				if subclassID != "" {
+					// Store as base class + subclass
+					fullClassID := currentBaseClass + subclassID
+					p.pciSubclasses[fullClassID] = subclassName
+					currentSubclass = fullClassID
+				}
 			}
 			continue
 		}
@@ -125,21 +131,26 @@ func (p *pciIDProvider) load(paths []string, customPath string) {
 			if len(parts) >= 2 && currentSubclass != "" {
 				progIfID := strings.TrimSpace(parts[0])
 				progIfName := strings.TrimSpace(parts[1])
-				// Store as base class + subclass + programming interface
-				fullClassID := currentSubclass + progIfID
-				p.pciProgIfs[fullClassID] = progIfName
+				if progIfID != "" {
+					// Store as base class + subclass + programming interface
+					fullClassID := currentSubclass + progIfID
+					p.pciProgIfs[fullClassID] = progIfName
+				}
 			}
 			continue
 		}
 
 		// Handle vendor lines (no leading whitespace, not starting with 'C')
-		if !strings.HasPrefix(line, "\t") && !strings.HasPrefix(line, "C ") {
+		if !strings.HasPrefix(line, "\t") && !strings.HasPrefix(line, " ") && !strings.HasPrefix(line, "C ") {
 			parts := strings.SplitN(line, "  ", 2)
 			if len(parts) >= 2 {
-				currentVendor = strings.TrimSpace(parts[0])
-				p.pciVendors[currentVendor] = strings.TrimSpace(parts[1])
-				currentDevice = ""
-				inClassContext = false
+				vendorID := strings.TrimSpace(parts[0])
+				if vendorID != "" {
+					currentVendor = vendorID
+					p.pciVendors[currentVendor] = strings.TrimSpace(parts[1])
+					currentDevice = ""
+					inClassContext = false
+				}
 			}
 			continue
 		}
@@ -149,11 +160,14 @@ func (p *pciIDProvider) load(paths []string, customPath string) {
 			line = strings.TrimPrefix(line, "\t")
 			parts := strings.SplitN(line, "  ", 2)
 			if len(parts) >= 2 && currentVendor != "" {
-				currentDevice = strings.TrimSpace(parts[0])
-				if p.pciDevices[currentVendor] == nil {
-					p.pciDevices[currentVendor] = make(map[string]string)
+				deviceID := strings.TrimSpace(parts[0])
+				if deviceID != "" {
+					currentDevice = deviceID
+					if p.pciDevices[currentVendor] == nil {
+						p.pciDevices[currentVendor] = make(map[string]string)
+					}
+					p.pciDevices[currentVendor][currentDevice] = strings.TrimSpace(parts[1])
 				}
-				p.pciDevices[currentVendor][currentDevice] = strings.TrimSpace(parts[1])
 			}
 			continue
 		}

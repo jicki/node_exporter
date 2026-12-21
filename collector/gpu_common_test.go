@@ -82,6 +82,10 @@ func TestGPUInfoResolverFallsBackWhenPCIIDsMissing(t *testing.T) {
 		t.Fatalf("productName() = %q, want %q", got, "NVIDIA Tesla T4")
 	}
 
+	if got := resolver.productName("0x10de", "0x2685"); got != "NVIDIA GeForce RTX 4090 D" {
+		t.Fatalf("productName() = %q, want %q", got, "NVIDIA GeForce RTX 4090 D")
+	}
+
 	if got := resolver.productName("0x1002", "0xffff"); got != "0xffff" {
 		t.Fatalf("productName() = %q, want %q", got, "0xffff")
 	}
@@ -151,6 +155,46 @@ func TestPCIIDProviderLogsCustomFileLoadFailure(t *testing.T) {
 		if !strings.Contains(logs.String(), want) {
 			t.Fatalf("expected log to contain %s, got %s", want, logs.String())
 		}
+	}
+}
+
+func TestPCIIDProviderIgnoresIndentedCommentsAndMalformedLines(t *testing.T) {
+	provider := newTestPCIIDProvider(t, strings.Join([]string{
+		"10de  NVIDIA Corporation",
+		"\t# Section  With Spaces",
+		"\t1eb8  NVIDIA Tesla T4",
+		"    ",
+		"\t  ",
+		"    # GeForce RTX 40 Series (Ada Lovelace)",
+		"  9999  Malformed",
+		"\t2684  NVIDIA GeForce RTX 4090",
+		"\t2685  NVIDIA GeForce RTX 4090 D",
+	}, "\n")+"\n")
+
+	if got := len(provider.pciVendors); got != 1 {
+		t.Fatalf("len(pciVendors) = %d, want 1 (%v)", got, provider.pciVendors)
+	}
+	if _, exists := provider.pciVendors[""]; exists {
+		t.Fatalf("unexpected empty vendor key in pciVendors: %v", provider.pciVendors)
+	}
+
+	devices := provider.pciDevices[normalizePCIID(vendorNVIDIA)]
+	if got := len(devices); got != 3 {
+		t.Fatalf("len(pciDevices[10de]) = %d, want 3 (%v)", got, devices)
+	}
+
+	tests := map[string]string{
+		"0x1eb8": "NVIDIA Tesla T4",
+		"0x2684": "NVIDIA GeForce RTX 4090",
+		"0x2685": "NVIDIA GeForce RTX 4090 D",
+	}
+	for deviceID, want := range tests {
+		if got := provider.getDeviceName(vendorNVIDIA, deviceID); got != want {
+			t.Fatalf("getDeviceName(%q) = %q, want %q", deviceID, got, want)
+		}
+	}
+	if got := provider.getDeviceName(vendorNVIDIA, "0x9999"); got != "9999" {
+		t.Fatalf("getDeviceName(0x9999) = %q, want %q", got, "9999")
 	}
 }
 

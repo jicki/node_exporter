@@ -73,7 +73,7 @@ var nvidiaProducts = map[string]string{
 
 	// GeForce RTX 40 Series (Ada Lovelace)
 	"0x2684": "NVIDIA GeForce RTX 4090",
-	"0x2685": "NVIDIA GeForce RTX 4090",
+	"0x2685": "NVIDIA GeForce RTX 4090 D",
 	"0x2702": "NVIDIA GeForce RTX 4080 SUPER",
 	"0x2704": "NVIDIA GeForce RTX 4080",
 	"0x2705": "NVIDIA GeForce RTX 4070 Ti SUPER",
